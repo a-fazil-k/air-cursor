@@ -91,6 +91,37 @@ class VirtualMouse:
         else:
             self._pynput_mouse.release(self._pynput_button.left)
 
+    def left_click(self) -> None:
+        if self._ensure_uinput():
+            assert self._uinput is not None and self._ecodes is not None
+            e = self._ecodes
+            self._uinput.write(e.EV_KEY, e.BTN_LEFT, 1)
+            self._uinput.syn()
+            time.sleep(0.025)
+            self._uinput.write(e.EV_KEY, e.BTN_LEFT, 0)
+            self._uinput.syn()
+            return
+
+        self._ensure_pynput()
+        self._pynput_mouse.click(self._pynput_button.left, 1)
+
+    def double_click(self) -> None:
+        if self._ensure_uinput():
+            assert self._uinput is not None and self._ecodes is not None
+            e = self._ecodes
+            for idx in range(2):
+                self._uinput.write(e.EV_KEY, e.BTN_LEFT, 1)
+                self._uinput.syn()
+                time.sleep(0.022)
+                self._uinput.write(e.EV_KEY, e.BTN_LEFT, 0)
+                self._uinput.syn()
+                if idx == 0:
+                    time.sleep(0.055)
+            return
+
+        self._ensure_pynput()
+        self._pynput_mouse.click(self._pynput_button.left, 2)
+
     def right_click(self) -> None:
         if self._ensure_uinput():
             assert self._uinput is not None and self._ecodes is not None

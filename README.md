@@ -9,13 +9,22 @@
 
 **Air Cursor** turns your standard webcam into a smooth, kernel-level virtual mouse via `/dev/uinput` (`evdev`), MediaPipe Hands, and a subtle PyQt6 status HUD.
 
-## Gestures
+## Gestures (Two-Hand Split Control)
 
-- **Gun L-Pose (`🔫` — Index + Middle together, Thumb perpendicular):** Adaptive-smoothed cursor movement.
-- **Scoped Gun (`🔭` — Fold Thumb parallel onto Index + Middle):** Left click — keep parallel and move to **Drag & Drop**, lift thumb back to L-pose to release.
-- **Peace Sign (`✌️` — Index + Middle spread in a V):** Move hand up/down for smooth vertical scrolling.
-- **Dual Gun L-Pose (`🔍` — Both hands in Gun L-shape with thumbs facing each other):** Spread or bring hands closer for `Ctrl + Wheel` **Zoom In / Zoom Out**.
-- **Closed Fist (`✊`):** Pause/clutch cursor to reposition your hand without moving the pointer.
+### Right Hand — Pure Movement (Zero Click Shake)
+- **🔫 Index + Middle Together:** Adaptive-smoothed cursor movement (thumb stays relaxed).
+- **✌️ Peace Sign (V Spread):** Move hand up/down for smooth vertical scrolling.
+- **✊ Closed Fist:** Pause/clutch cursor to reposition your hand without moving the pointer.
+
+### Left Hand — Buttons (Debounced & Edge-Triggered)
+- **☝️ 1 Finger (Index):** Left click (single tap).
+- **✌️ 2 Fingers (Peace V):** Double click (opens apps/folders cleanly at the exact pixel).
+- **🤟 3 Fingers (Index + Middle + Ring):** Right click.
+- **🖐 4 Fingers Open:** Hold left button down for **Drag & Drop** while moving with Right Hand; close Left Hand to drop.
+- **✊ Fist / Out of Frame:** Neutral (all buttons released).
+
+### Both Hands Together
+- **🔍 Dual Gun-L (Thumbs Facing Each Other):** Spread or bring hands closer for `Ctrl + Wheel` **Zoom In / Zoom Out**.
 
 ## Quick Start
 

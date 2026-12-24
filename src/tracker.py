@@ -1,4 +1,18 @@
-"""Background hand-tracking thread for gun-gesture cursor, thumb-trigger click/drag, peace scroll, and dual-L zoom."""
+"""Two-hand split-control tracker for Air Cursor.
+
+- Right Hand (Movement):
+    * Index + Middle together -> smooth cursor glide
+    * Peace sign (V spread)   -> vertical scroll
+    * Fist                    -> pause / reposition hand
+- Left Hand (Buttons — zero cursor shake!):
+    * 1 finger (Index)        -> Left Click (single)
+    * 2 fingers (Peace V)     -> Double Click (open apps/folders)
+    * 3 fingers               -> Right Click
+    * 4 fingers open          -> Hold Left Button (Drag & Drop with Right Hand)
+    * Fist / out of frame     -> Neutral (release drag)
+- Both Hands Together:
+    * Dual Gun-L with thumbs facing each other -> Ctrl+Wheel Zoom In / Out
+"""
 
 from __future__ import annotations
 
@@ -27,7 +41,6 @@ DEFAULT_MODEL_PATH = (
 
 WRIST = 0
 THUMB_MCP = 2
-THUMB_IP = 3
 THUMB_TIP = 4
 INDEX_MCP = 5
 INDEX_PIP = 6
@@ -76,16 +89,12 @@ def finger_states(landmarks) -> Tuple[bool, bool, bool, bool]:
 
 
 def index_middle_spread(landmarks) -> float:
-    """Normalized distance between index tip and middle tip (small = together/gun, large = peace V)."""
+    """Normalized distance between index tip and middle tip (small = together, large = V)."""
     return _dist(landmarks[INDEX_TIP], landmarks[MIDDLE_TIP]) / _palm_scale(landmarks)
 
 
 def thumb_to_barrel_metrics(landmarks) -> Tuple[float, float]:
-    """Return (min_dist_ratio, angle_deg) between thumb and the index finger barrel.
-
-    - Gun L-pose (thumb perpendicular/raised): large distance (> 0.36) & wide angle (~50..125 deg)
-    - Scoped gun (thumb parallel/pressed onto index): small distance (< 0.30) & narrow angle (< 36 deg)
-    """
+    """Return (min_dist_ratio, angle_deg) between thumb and index finger."""
     scale = _palm_scale(landmarks)
     thumb_tip = landmarks[THUMB_TIP]
     thumb_mcp = landmarks[THUMB_MCP]
@@ -114,44 +123,81 @@ def thumb_to_barrel_metrics(landmarks) -> Tuple[float, float]:
     return min_dist, angle_deg
 
 
-def is_gun_l_hand(landmarks, together_threshold: float = 0.36) -> bool:
-    """Return True if the hand forms the Gun L-shape (index+middle open & together, thumb perpendicular)."""
+def is_gun_l_hand(landmarks, together_threshold: float = 0.38) -> bool:
+    """Return True if the hand forms a Gun-L shape (index+middle together, thumb perpendicular)."""
     idx_open, mid_open, ring_open, pinky_open = finger_states(landmarks)
     if not (idx_open and mid_open and not ring_open and not pinky_open):
         return False
     if index_middle_spread(landmarks) > together_threshold:
         return False
     t_dist, t_angle = thumb_to_barrel_metrics(landmarks)
-    return t_dist >= 0.32 and 38.0 <= t_angle <= 145.0
+    return t_dist >= 0.30 and 35.0 <= t_angle <= 150.0
 
 
 def thumbs_facing_each_other(lm_a, lm_b) -> bool:
-    """Return True when the two hands' thumbs point inward toward one another."""
-    tip_dist = _dist(lm_a[THUMB_TIP], lm_b[THUMB_TIP])
-    mcp_dist = _dist(lm_a[THUMB_MCP], lm_b[THUMB_MCP])
-    return tip_dist < mcp_dist
+    """Return True when the two hands' thumbs point inward toward each other."""
+    return _dist(lm_a[THUMB_TIP], lm_b[THUMB_TIP]) < _dist(lm_a[THUMB_MCP], lm_b[THUMB_MCP])
+
+
+def normalize_handedness(raw_label: Optional[str], backend: str, swap: bool = False) -> str:
+    """Map MediaPipe handedness label to the user's real hand ('left' or 'right') on mirrored video."""
+    label = (raw_label or "right").strip().lower()
+    if backend == "tasks":
+        hand = "left" if label == "right" else "right"
+    else:
+        hand = "left" if label == "left" else "right"
+    if swap:
+        hand = "right" if hand == "left" else "left"
+    return hand
+
+
+def classify_left_button(landmarks, peace_spread: float = 0.36) -> str:
+    """Classify Left Hand button gesture: 'neutral', 'click', 'double_click', 'right_click', or 'drag'."""
+    idx_open, mid_open, ring_open, pinky_open = finger_states(landmarks)
+    open_count = int(idx_open) + int(mid_open) + int(ring_open) + int(pinky_open)
+
+    if open_count == 0:
+        return "neutral"
+    if open_count == 4:
+        return "drag"
+    if idx_open and mid_open and ring_open and not pinky_open:
+        return "right_click"
+    if idx_open and mid_open and not ring_open and not pinky_open:
+        # Peace V (fingers spread) = double_click (kept distinct from Gun-L zoom)
+        if index_middle_spread(landmarks) >= peace_spread:
+            return "double_click"
+        return "neutral"
+    if idx_open and not mid_open and not ring_open and not pinky_open:
+        return "click"
+    return "neutral"
 
 
 class AirCursorTracker(QThread):
-    """QThread translating Gun/Scoped-Gun/Peace/Fist/Dual-L gestures into virtual mouse events."""
+    """QThread running the two-hand split-control Air Cursor state machine."""
 
-    mode_changed = pyqtSignal(str, str)  # (mode_id, human_label)
+    mode_changed = pyqtSignal(str, str)
     error_occurred = pyqtSignal(str)
 
     MODE_IDLE = "idle"
     MODE_CURSOR = "cursor"
     MODE_DRAG = "drag"
+    MODE_CLICK = "click"
+    MODE_DOUBLE_CLICK = "double_click"
+    MODE_RIGHT_CLICK = "right_click"
     MODE_SCROLL = "scroll"
     MODE_ZOOM = "zoom"
     MODE_PAUSED = "paused"
 
     MODE_LABELS = {
         MODE_IDLE: "El Bekleniyor",
-        MODE_CURSOR: "🔫 İmleç (Silah L)",
-        MODE_DRAG: "🔭 Tıklama / Sürükle",
-        MODE_SCROLL: "✌️ Sayfa Kaydırma",
-        MODE_ZOOM: "🔍 Zoom (Çift L)",
-        MODE_PAUSED: "✊ Yeniden Konumlandırma",
+        MODE_CURSOR: "🔫 Sağ El: İmleç",
+        MODE_DRAG: "🖐 Sol El: Sürükle-Bırak",
+        MODE_CLICK: "☝️ Sol El: Sol Tık",
+        MODE_DOUBLE_CLICK: "✌️ Sol El: Çift Tık",
+        MODE_RIGHT_CLICK: "🤟 Sol El: Sağ Tık",
+        MODE_SCROLL: "✌️ Sağ El: Kaydırma",
+        MODE_ZOOM: "🔍 Çift L: Zoom",
+        MODE_PAUSED: "✊ Sağ El: Yeniden Konumlandır",
     }
 
     def __init__(
@@ -161,11 +207,10 @@ class AirCursorTracker(QThread):
         sensitivity: float = 2.4,
         screen_width: int = 1920,
         screen_height: int = 1080,
-        fingers_together_ratio: float = 0.35,
+        swap_handedness: bool = False,
+        fingers_together_ratio: float = 0.36,
         peace_spread_ratio: float = 0.40,
-        thumb_click_dist: float = 0.30,
-        thumb_release_dist: float = 0.38,
-        thumb_parallel_angle: float = 36.0,
+        button_hold_time: float = 0.11,
         scroll_step: float = 0.025,
         zoom_step: float = 0.035,
         deadzone: float = 0.0025,
@@ -178,11 +223,10 @@ class AirCursorTracker(QThread):
         self.sensitivity = sensitivity
         self.screen_width = screen_width
         self.screen_height = screen_height
+        self.swap_handedness = swap_handedness
         self.fingers_together_ratio = fingers_together_ratio
         self.peace_spread_ratio = peace_spread_ratio
-        self.thumb_click_dist = thumb_click_dist
-        self.thumb_release_dist = thumb_release_dist
-        self.thumb_parallel_angle = thumb_parallel_angle
+        self.button_hold_time = button_hold_time
         self.scroll_step = scroll_step
         self.zoom_step = zoom_step
         self.deadzone = deadzone
@@ -190,17 +234,24 @@ class AirCursorTracker(QThread):
 
         self._running = False
         self._mode = self.MODE_IDLE
-        self._left_down = False
-        self._in_scroll_pose = False
 
-        # Smooth pointer tracking state
+        # Right-hand pointer & scroll state
+        self._in_scroll_pose = False
         self._smooth_pos: Optional[Tuple[float, float]] = None
         self._prev_smooth: Optional[Tuple[float, float]] = None
         self._rem_x = 0.0
         self._rem_y = 0.0
-
-        # Scroll & zoom accumulators
         self._scroll_ref_y: Optional[float] = None
+        self._click_freeze_until: float = 0.0
+
+        # Left-hand button state (debounced + edge-triggered)
+        self._left_pending_gesture: str = "neutral"
+        self._left_pending_since: float = 0.0
+        self._left_fired_gesture: str = "neutral"
+        self._left_drag_active: bool = False
+        self._left_missing_frames: int = 0
+
+        # Dual-hand zoom state
         self._zoom_ref_dist: Optional[float] = None
 
     def _set_mode(self, mode: str) -> None:
@@ -215,13 +266,26 @@ class AirCursorTracker(QThread):
         self._rem_x = 0.0
         self._rem_y = 0.0
 
-    def _release_click_if_needed(self) -> None:
-        if self._left_down:
-            self._left_down = False
+    def _release_drag(self) -> None:
+        if self._left_drag_active:
+            self._left_drag_active = False
             self.mouse.set_left_button(False)
+            logger.info("Drag released")
 
-    def _apply_cursor_move(self, raw_x: float, raw_y: float) -> None:
+    def _reset_left_buttons(self) -> None:
+        self._release_drag()
+        self._left_pending_gesture = "neutral"
+        self._left_fired_gesture = "neutral"
+        self._left_missing_frames = 0
+
+    def _apply_cursor_move(self, raw_x: float, raw_y: float, now: float) -> None:
         """Adaptive smoothing (steady for tiny targets, fast for wide sweeps) -> relative mouse move."""
+        if now < self._click_freeze_until:
+            # Keep anchor synced without emitting jitter during click moment
+            self._smooth_pos = (raw_x, raw_y)
+            self._prev_smooth = (raw_x, raw_y)
+            return
+
         if self._smooth_pos is None:
             self._smooth_pos = (raw_x, raw_y)
             self._prev_smooth = (raw_x, raw_y)
@@ -229,7 +293,6 @@ class AirCursorTracker(QThread):
 
         px, py = self._smooth_pos
         raw_delta = math.hypot(raw_x - px, raw_y - py)
-
         if raw_delta < self.deadzone:
             return
 
@@ -255,83 +318,107 @@ class AirCursorTracker(QThread):
         if ix != 0 or iy != 0:
             self.mouse.move(ix, iy)
 
-    def process_hands(self, hands: List[object], now: Optional[float] = None) -> None:
-        """Advance the Air Cursor state machine for 0, 1, or 2 detected hands."""
-        del now
-
-        if not hands:
-            self._release_click_if_needed()
-            self._reset_pointer_anchor()
-            self._scroll_ref_y = None
-            self._zoom_ref_dist = None
-            self._in_scroll_pose = False
-            self._set_mode(self.MODE_IDLE)
+    def _process_left_hand(self, left_lm, now: float) -> None:
+        """Handle Left Hand discrete buttons (1=Click, 2V=DoubleClick, 3=RightClick) and 4=Drag."""
+        if left_lm is None:
+            self._left_missing_frames += 1
+            if self._left_missing_frames >= 4:
+                self._reset_left_buttons()
             return
 
-        # 1. Two-hand Dual-L Gun Zoom (both hands in gun-L with thumbs facing each other)
-        if len(hands) >= 2:
-            h0, h1 = hands[0], hands[1]
-            if (
-                is_gun_l_hand(h0, self.fingers_together_ratio + 0.04)
-                and is_gun_l_hand(h1, self.fingers_together_ratio + 0.04)
-                and thumbs_facing_each_other(h0, h1)
-            ):
-                self._release_click_if_needed()
-                self._reset_pointer_anchor()
-                self._scroll_ref_y = None
-                self._in_scroll_pose = False
-                self._set_mode(self.MODE_ZOOM)
+        self._left_missing_frames = 0
+        gesture = classify_left_button(left_lm, peace_spread=self.peace_spread_ratio - 0.04)
 
-                cur_dist = _dist(h0[MIDDLE_MCP], h1[MIDDLE_MCP])
-                if self._zoom_ref_dist is None:
-                    self._zoom_ref_dist = cur_dist
-                    return
+        # While dragging (4 fingers held open), stay locked until user closes hand to fist (<=1 open)
+        if self._left_drag_active:
+            open_cnt = sum(int(v) for v in finger_states(left_lm))
+            if open_cnt <= 1:
+                self._release_drag()
+                self._left_pending_gesture = "neutral"
+                self._left_fired_gesture = "neutral"
+            return
 
-                diff = cur_dist - self._zoom_ref_dist
-                if abs(diff) >= self.zoom_step:
-                    steps = int(diff / self.zoom_step)
-                    if steps != 0:
-                        self.mouse.zoom(steps)
-                        self._zoom_ref_dist += steps * self.zoom_step
-                return
+        if gesture == "neutral":
+            self._left_pending_gesture = "neutral"
+            self._left_fired_gesture = "neutral"
+            return
 
-        self._zoom_ref_dist = None
-        lm = hands[0]
-        idx_open, mid_open, ring_open, pinky_open = finger_states(lm)
+        # Debounce transitions (prevents firing 1/2/3 when opening smoothly from 0 -> 4 fingers!)
+        if gesture != self._left_pending_gesture:
+            self._left_pending_gesture = gesture
+            self._left_pending_since = now
+            return
+
+        if gesture == self._left_fired_gesture:
+            return
+
+        if (now - self._left_pending_since) < self.button_hold_time:
+            return
+
+        # Gesture held stably -> fire!
+        self._left_fired_gesture = gesture
+        if gesture == "click":
+            self._click_freeze_until = now + 0.10
+            self.mouse.left_click()
+            self._set_mode(self.MODE_CLICK)
+            logger.info("Action: Left Click (1 finger)")
+        elif gesture == "double_click":
+            self._click_freeze_until = now + 0.14
+            self.mouse.double_click()
+            self._set_mode(self.MODE_DOUBLE_CLICK)
+            logger.info("Action: Double Click (2 fingers V)")
+        elif gesture == "right_click":
+            self._click_freeze_until = now + 0.10
+            self.mouse.right_click()
+            self._set_mode(self.MODE_RIGHT_CLICK)
+            logger.info("Action: Right Click (3 fingers)")
+        elif gesture == "drag":
+            self._left_drag_active = True
+            self.mouse.set_left_button(True)
+            self._set_mode(self.MODE_DRAG)
+            logger.info("Action: Drag started (4 fingers open)")
+
+    def _process_right_hand(self, right_lm, now: float) -> None:
+        """Handle Right Hand pure movement: cursor glide, peace scroll, and fist reposition."""
+        if right_lm is None:
+            self._reset_pointer_anchor()
+            self._scroll_ref_y = None
+            self._in_scroll_pose = False
+            if not self._left_drag_active:
+                self._set_mode(self.MODE_IDLE)
+            return
+
+        idx_open, mid_open, ring_open, pinky_open = finger_states(right_lm)
         open_count = int(idx_open) + int(mid_open) + int(ring_open) + int(pinky_open)
 
-        # 2. Fist (0 fingers open) -> Pause / Reposition hand freely
+        # Fist -> Pause / reposition hand cleanly
         if open_count == 0:
-            self._release_click_if_needed()
             self._reset_pointer_anchor()
             self._scroll_ref_y = None
             self._in_scroll_pose = False
-            self._set_mode(self.MODE_PAUSED)
+            if not self._left_drag_active:
+                self._set_mode(self.MODE_PAUSED)
             return
 
-        # 3. Two-finger poses (Index + Middle open, Ring + Pinky closed)
+        # Two-finger poses (Index + Middle open, Ring + Pinky closed)
         if idx_open and mid_open and not ring_open and not pinky_open:
-            spread = index_middle_spread(lm)
+            spread = index_middle_spread(right_lm)
 
-            # Hysteresis between Gun (fingers together) and Peace V (fingers spread)
             if self._in_scroll_pose:
                 if spread < self.fingers_together_ratio:
                     self._in_scroll_pose = False
             else:
-                if spread > self.peace_spread_ratio and not self._left_down:
+                if spread > self.peace_spread_ratio and not self._left_drag_active:
                     self._in_scroll_pose = True
 
-            # 3a. Peace sign (V) -> Smooth Vertical Scroll
             if self._in_scroll_pose:
-                self._release_click_if_needed()
                 self._reset_pointer_anchor()
                 self._set_mode(self.MODE_SCROLL)
-
-                mid_y = (lm[INDEX_TIP].y + lm[MIDDLE_TIP].y) * 0.5
+                mid_y = (right_lm[INDEX_TIP].y + right_lm[MIDDLE_TIP].y) * 0.5
                 if self._scroll_ref_y is None:
                     self._scroll_ref_y = mid_y
                     return
-                dy = self._scroll_ref_y - mid_y  # Move hand up -> scroll up
+                dy = self._scroll_ref_y - mid_y
                 if abs(dy) >= self.scroll_step:
                     steps = int(dy / self.scroll_step)
                     if steps != 0:
@@ -339,38 +426,79 @@ class AirCursorTracker(QThread):
                         self._scroll_ref_y -= steps * self.scroll_step
                 return
 
-            # 3b. Gun barrel (Index + Middle together):
-            #     Thumb perpendicular (L) -> Cursor glide
-            #     Thumb parallel/pressed onto index (scoped gun) -> Left click / drag
+            # Pure Cursor Glide (Index + Middle together — thumb completely free!)
             self._scroll_ref_y = None
-            t_dist, t_angle = thumb_to_barrel_metrics(lm)
+            if self._left_drag_active:
+                self._set_mode(self.MODE_DRAG)
+            elif now >= self._click_freeze_until:
+                self._set_mode(self.MODE_CURSOR)
 
-            if self._left_down:
-                # Release when thumb lifts clearly back into L-pose
-                if t_dist > self.thumb_release_dist and t_angle > self.thumb_parallel_angle + 6.0:
-                    self._left_down = False
-                    self.mouse.set_left_button(False)
-            else:
-                # Engage click when thumb folds parallel & close to index finger
-                if t_dist < self.thumb_click_dist or (
-                    t_dist < self.thumb_release_dist and t_angle < self.thumb_parallel_angle
-                ):
-                    self._left_down = True
-                    self.mouse.set_left_button(True)
-
-            self._set_mode(self.MODE_DRAG if self._left_down else self.MODE_CURSOR)
-
-            # Track midpoint of the two pressed-together fingertips -> zero cursor jump on thumb click!
-            aim_x = (lm[INDEX_TIP].x + lm[MIDDLE_TIP].x) * 0.5
-            aim_y = (lm[INDEX_TIP].y + lm[MIDDLE_TIP].y) * 0.5
-            self._apply_cursor_move(aim_x, aim_y)
+            aim_x = (right_lm[INDEX_TIP].x + right_lm[MIDDLE_TIP].x) * 0.5
+            aim_y = (right_lm[INDEX_TIP].y + right_lm[MIDDLE_TIP].y) * 0.5
+            self._apply_cursor_move(aim_x, aim_y, now)
             return
 
-        # Any other hand pose (e.g. open palm) -> hold steady without unintended clicks
-        self._release_click_if_needed()
+        # Ignore other transient right-hand poses without jumping
         self._reset_pointer_anchor()
         self._scroll_ref_y = None
         self._in_scroll_pose = False
+
+    def process_frame_hands(
+        self,
+        hands: List[Tuple[str, object]],
+        now: Optional[float] = None,
+    ) -> None:
+        """Advance the split-control state machine for detected (side, landmarks) pairs."""
+        ts = now if now is not None else time.monotonic()
+
+        left_lm = None
+        right_lm = None
+        for side, lm in hands:
+            if side == "left" and left_lm is None:
+                left_lm = lm
+            elif side == "right" and right_lm is None:
+                right_lm = lm
+
+        if left_lm is None and right_lm is None:
+            self._reset_pointer_anchor()
+            self._scroll_ref_y = None
+            self._zoom_ref_dist = None
+            self._in_scroll_pose = False
+            self._process_left_hand(None, ts)
+            self._set_mode(self.MODE_IDLE)
+            return
+
+        # Dual-hand Zoom: both hands in Gun-L pose with thumbs facing each other
+        if (
+            left_lm is not None
+            and right_lm is not None
+            and is_gun_l_hand(left_lm, self.fingers_together_ratio + 0.04)
+            and is_gun_l_hand(right_lm, self.fingers_together_ratio + 0.04)
+            and thumbs_facing_each_other(left_lm, right_lm)
+        ):
+            self._reset_left_buttons()
+            self._reset_pointer_anchor()
+            self._scroll_ref_y = None
+            self._in_scroll_pose = False
+            self._set_mode(self.MODE_ZOOM)
+
+            cur_dist = _dist(left_lm[MIDDLE_MCP], right_lm[MIDDLE_MCP])
+            if self._zoom_ref_dist is None:
+                self._zoom_ref_dist = cur_dist
+                return
+
+            diff = cur_dist - self._zoom_ref_dist
+            if abs(diff) >= self.zoom_step:
+                steps = int(diff / self.zoom_step)
+                if steps != 0:
+                    self.mouse.zoom(steps)
+                    self._zoom_ref_dist += steps * self.zoom_step
+            return
+
+        self._zoom_ref_dist = None
+        # Process Left Hand buttons first (sets click-freeze / drag state), then Right Hand movement
+        self._process_left_hand(left_lm, ts)
+        self._process_right_hand(right_lm, ts)
 
     def _create_detector(self):
         if hasattr(mp, "solutions") and hasattr(mp.solutions, "hands"):
@@ -425,12 +553,19 @@ class AirCursorTracker(QThread):
                 frame = cv2.flip(frame, 1)
                 rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
-                detected: List[object] = []
+                detected: List[Tuple[str, object]] = []
                 if backend == "solutions":
                     rgb_frame.flags.writeable = False
                     results = detector.process(rgb_frame)
                     if results.multi_hand_landmarks:
-                        detected = [h.landmark for h in results.multi_hand_landmarks]
+                        for idx, hand_lm in enumerate(results.multi_hand_landmarks):
+                            raw_label = None
+                            if results.multi_handedness and idx < len(results.multi_handedness):
+                                raw_label = results.multi_handedness[idx].classification[0].label
+                            side = normalize_handedness(
+                                raw_label, backend="solutions", swap=self.swap_handedness
+                            )
+                            detected.append((side, hand_lm.landmark))
                 else:
                     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
                     ts_ms = int(time.monotonic() * 1000)
@@ -439,13 +574,20 @@ class AirCursorTracker(QThread):
                     last_ts_ms = ts_ms
                     results = detector.detect_for_video(mp_image, ts_ms)
                     if results.hand_landmarks:
-                        detected = list(results.hand_landmarks)
+                        for idx, hand_lm in enumerate(results.hand_landmarks):
+                            raw_label = None
+                            if results.handedness and idx < len(results.handedness) and results.handedness[idx]:
+                                raw_label = results.handedness[idx][0].category_name
+                            side = normalize_handedness(
+                                raw_label, backend="tasks", swap=self.swap_handedness
+                            )
+                            detected.append((side, hand_lm))
 
-                self.process_hands(detected)
+                self.process_frame_hands(detected)
         except Exception as exc:
             self.error_occurred.emit(f"AirCursorTracker runtime error: {exc}")
         finally:
-            self._release_click_if_needed()
+            self._release_drag()
             if detector is not None:
                 detector.close()
             cap.release()
