@@ -1,0 +1,10 @@
+{
+  "camera_index": 0,
+  "sensitivity": 2.4,
+  "pinch_close_ratio": 0.36,
+  "pinch_open_ratio": 0.48,
+  "scroll_step": 0.025,
+  "zoom_step": 0.035,
+  "deadzone": 0.0025,
+  "show_hud": true
+}
