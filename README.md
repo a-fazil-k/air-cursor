@@ -11,12 +11,11 @@
 
 ## Gestures
 
-- **Index Finger Pointing (`🎯`):** Adaptive-smoothed cursor glide (steady for tiny targets, fast across wide monitors).
-- **Thumb + Index Pinch (`🖱`):** Left click — keep pinched and move to **Drag & Drop**, release to drop.
-- **Thumb + Middle Pinch (`🖱`):** Right click.
-- **Index + Middle Open — Peace Sign (`📜`):** Move hand up/down for smooth vertical scrolling.
-- **Two-Hand Pinch-to-Zoom (`🔍`):** Pinch both hands and spread/close them apart to send `Ctrl + Wheel` zoom in PDFs, browsers, maps, and editors.
-- **Closed Fist (`⏸`):** Pause/clutch cursor so you can reposition your hand without moving the pointer.
+- **Gun L-Pose (`🔫` — Index + Middle together, Thumb perpendicular):** Adaptive-smoothed cursor movement.
+- **Scoped Gun (`🔭` — Fold Thumb parallel onto Index + Middle):** Left click — keep parallel and move to **Drag & Drop**, lift thumb back to L-pose to release.
+- **Peace Sign (`✌️` — Index + Middle spread in a V):** Move hand up/down for smooth vertical scrolling.
+- **Dual Gun L-Pose (`🔍` — Both hands in Gun L-shape with thumbs facing each other):** Spread or bring hands closer for `Ctrl + Wheel` **Zoom In / Zoom Out**.
+- **Closed Fist (`✊`):** Pause/clutch cursor to reposition your hand without moving the pointer.
 
 ## Quick Start
 

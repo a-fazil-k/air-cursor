@@ -64,15 +64,18 @@ def main() -> int:
     screen_h = screen.geometry().height() if screen is not None else 1080
 
     mouse = VirtualMouse()
-    hud = CursorHUD() if bool(config.get("show_hud", True)) else None
+    hud = CursorHUD() if bool(config.get("show_hud", False)) else None
     tracker = AirCursorTracker(
         mouse=mouse,
         camera_index=int(config.get("camera_index", 0)),
         sensitivity=float(config.get("sensitivity", 2.4)),
         screen_width=screen_w,
         screen_height=screen_h,
-        pinch_close_ratio=float(config.get("pinch_close_ratio", 0.36)),
-        pinch_open_ratio=float(config.get("pinch_open_ratio", 0.48)),
+        fingers_together_ratio=float(config.get("fingers_together_ratio", 0.35)),
+        peace_spread_ratio=float(config.get("peace_spread_ratio", 0.40)),
+        thumb_click_dist=float(config.get("thumb_click_dist", 0.30)),
+        thumb_release_dist=float(config.get("thumb_release_dist", 0.38)),
+        thumb_parallel_angle=float(config.get("thumb_parallel_angle", 36.0)),
         scroll_step=float(config.get("scroll_step", 0.025)),
         zoom_step=float(config.get("zoom_step", 0.035)),
         deadzone=float(config.get("deadzone", 0.0025)),
