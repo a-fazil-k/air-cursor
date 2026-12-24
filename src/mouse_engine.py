@@ -37,7 +37,7 @@ class VirtualMouse:
                 e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL],
             }
             self._ecodes = e
-            self._uinput = evdev.UInput(capabilities, name="AirCursor Pinch Virtual Mouse")
+            self._uinput = evdev.UInput(capabilities, name="Air Cursor Virtual Mouse")
             time.sleep(0.08)
             logger.info("Initialized /dev/uinput virtual mouse for Wayland/X11.")
             return True

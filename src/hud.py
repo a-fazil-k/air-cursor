@@ -1,4 +1,4 @@
-"""Compact translucent bottom-edge HUD showing live AirCursor Pinch mode."""
+"""Compact translucent bottom-edge HUD showing live Air Cursor mode."""
 
 from __future__ import annotations
 

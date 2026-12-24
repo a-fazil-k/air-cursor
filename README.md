@@ -1,4 +1,4 @@
-# AirCursor Pinch
+# Air Cursor
 
 > Touchless precision cursor, pinch-to-click & drag-and-drop, two-finger scrolling, and two-hand pinch-to-zoom for Ubuntu Linux (Wayland & X11).
 
@@ -7,7 +7,7 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square)
 ![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
-**AirCursor Pinch** turns your standard webcam into a smooth, kernel-level virtual mouse via `/dev/uinput` (`evdev`), MediaPipe Hands, and a subtle PyQt6 status HUD.
+**Air Cursor** turns your standard webcam into a smooth, kernel-level virtual mouse via `/dev/uinput` (`evdev`), MediaPipe Hands, and a subtle PyQt6 status HUD.
 
 ## Gestures
 

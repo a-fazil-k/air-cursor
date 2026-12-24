@@ -1,4 +1,4 @@
-"""Entry point for AirCursor Pinch."""
+"""Entry point for Air Cursor."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ logging.basicConfig(
     format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
     datefmt="%H:%M:%S",
 )
-logger = logging.getLogger("aircursor")
+logger = logging.getLogger("air-cursor")
 
 
 def load_config(config_path: Path) -> Dict[str, Any]:
@@ -36,7 +36,7 @@ def load_config(config_path: Path) -> Dict[str, Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        prog="aircursor-pinch",
+        prog="air-cursor",
         description="Touchless webcam mouse, drag-and-drop, scroll, and pinch-to-zoom for Ubuntu Linux.",
     )
     parser.add_argument(
@@ -55,7 +55,7 @@ def main() -> int:
         return 1
 
     app = QApplication(sys.argv)
-    app.setApplicationName("AirCursor Pinch")
+    app.setApplicationName("Air Cursor")
     app.setApplicationVersion(__version__)
     app.setQuitOnLastWindowClosed(False)
 
@@ -90,7 +90,7 @@ def main() -> int:
     tracker.error_occurred.connect(handle_error)
 
     def shutdown() -> None:
-        logger.info("Shutting down AirCursor Pinch...")
+        logger.info("Shutting down Air Cursor...")
         if hud is not None:
             hud.close_hud()
         tracker.stop()
@@ -109,7 +109,7 @@ def main() -> int:
     sigint_timer.timeout.connect(lambda: None)
 
     logger.info(
-        "AirCursor Pinch v%s started (camera=%s, screen=%dx%d). Ctrl+C to quit.",
+        "Air Cursor v%s started (camera=%s, screen=%dx%d). Ctrl+C to quit.",
         __version__,
         tracker.camera_index,
         screen_w,
